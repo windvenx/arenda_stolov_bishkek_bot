@@ -1,0 +1,14 @@
+.env
+data/
+startup/
+chats/
+lists/
+css/
+js/
+images/
+export_results.html
+node_modules/
+arenda-bot.tar.gz
+build/
+arenda_deploy
+arenda_deploy.pub

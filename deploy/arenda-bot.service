@@ -1,0 +1,20 @@
+[Unit]
+Description=Telegram bot: arenda stolov
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=arendabot
+WorkingDirectory=/opt/arenda-bot
+ExecStart=/opt/arenda-node/bin/node --no-warnings --env-file=.env src/bot.js
+Restart=always
+RestartSec=10
+MemoryMax=300M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/arenda-bot/data
+
+[Install]
+WantedBy=multi-user.target

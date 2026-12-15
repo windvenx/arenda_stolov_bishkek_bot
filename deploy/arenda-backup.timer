@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of arenda bot database
+
+[Timer]
+# 21:00 UTC = 03:00 Бишкек
+OnCalendar=*-*-* 21:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

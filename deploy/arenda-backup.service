@@ -1,0 +1,8 @@
+[Unit]
+Description=Backup of arenda bot database
+
+[Service]
+Type=oneshot
+User=arendabot
+WorkingDirectory=/opt/arenda-bot
+ExecStart=/opt/arenda-node/bin/node --no-warnings deploy/backup.js

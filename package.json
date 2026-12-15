@@ -1,0 +1,14 @@
+{
+  "name": "arenda-stolov-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram-бот учёта аренды столов: заказы, оплаты, расходы, отчёты",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --no-warnings --env-file=.env src/bot.js",
+    "import": "node --no-warnings src/import.js startup",
+    "pack": "node --no-warnings deploy/pack.js",
+    "test": "node --no-warnings --test test/"
+  }
+}
