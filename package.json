@@ -9,6 +9,6 @@
     "start": "node --no-warnings --env-file=.env src/bot.js",
     "import": "node --no-warnings src/import.js startup",
     "pack": "node --no-warnings deploy/pack.js",
-    "test": "node --no-warnings --test test/"
+    "test": "node --no-warnings --test \"test/*.test.js\""
   }
 }
