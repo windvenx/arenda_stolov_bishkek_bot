@@ -2,7 +2,7 @@ name: Тесты и выкладка на сервер
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 concurrency:

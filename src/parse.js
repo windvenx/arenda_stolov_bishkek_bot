@@ -29,24 +29,37 @@ function inferYear(m, d, msgAt) {
   return y;
 }
 
-// "5 декабря", "13-14 марта", "02мая", "8 марта 12:00", "05.12", "05.12.2026"
-export function parseDateLine(line, msgAt) {
+// Год, написанный явно. В самом заказе он не может отличаться от даты сообщения почти на год —
+// это описка (в январе часто пишут старый год), тогда год определяем сами. В поиске верим написанному.
+function statedYear(y, mon, d, msgAt, pickYear) {
+  if (y < 100) y += 2000;
+  const days = (Date.parse(ymd(y, mon, d)) - Date.parse(msgAt.slice(0, 10))) / 864e5;
+  return pickYear === inferYear && Math.abs(days) > 300 ? pickYear(mon, d, msgAt) : y;
+}
+const YEAR_RE = '(?:\\s*,?\\s*(20[2-9]\\d)(?!\\d|\\s*сом)(?:\\s*г(?:ода|од|\\.)?(?![а-яёa-z]))?)?';
+
+// "5 декабря", "13-14 марта", "15-16-17 апреля", "31-1 января", "5 января 2027", "8 марта 12:00", "05.12", "05.12.2026"
+// pickYear(месяц, день, дата сообщения) — какой год взять, если он не написан
+export function parseDateLine(line, msgAt, pickYear = inferYear) {
   const s = line.trim().toLowerCase();
-  let m = s.match(new RegExp(`^(\\d{1,2})(?:\\s*[-–]\\s*(\\d{1,2}))?\\s*\\.?\\s*${MONTH_RE}(?:\\s*,?\\s*(?:в\\s*)?(\\d{1,2}[:.]\\d{2}))?`, 'i'));
+  let m = s.match(new RegExp(`^(\\d{1,2})(?:(?:\\s*[-–,]\\s*\\d{1,2})*\\s*[-–,]\\s*(\\d{1,2}))?\\s*\\.?\\s*${MONTH_RE}${YEAR_RE}(?:\\s*,?\\s*(?:в\\s*)?(\\d{1,2}[:.]\\d{2}))?`, 'i'));
   if (m) {
     const mon = monthFromWord(m[3]);
     const d1 = +m[1], d2 = m[2] ? +m[2] : null;
     if (mon && d1 >= 1 && d1 <= 31) {
-      const y = inferYear(mon, d1, msgAt);
-      return { from: ymd(y, mon, d1), to: d2 ? ymd(y, mon, d2) : null, time: m[4] ? m[4].replace('.', ':') : null, rest: s.slice(m[0].length).trim() };
+      // Месяц относится к последнему дню: "31-1 января" = с 31 декабря по 1 января
+      const y = m[4] ? statedYear(+m[4], mon, d2 || d1, msgAt, pickYear) : pickYear(mon, d2 || d1, msgAt);
+      let fy = y, fm = mon;
+      if (d2 && d2 < d1) { fm = mon === 1 ? 12 : mon - 1; if (mon === 1) fy -= 1; }
+      return { from: ymd(fy, fm, d1), to: d2 && d2 !== d1 ? ymd(y, mon, d2) : null, time: m[5] ? m[5].replace('.', ':') : null, rest: s.slice(m[0].length).trim() };
     }
   }
   m = s.match(/^(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:\s+(\d{1,2}[:.]\d{2}))?(?=\s|$)/);
-  if (m) {
+  // "3.5 метр", "4.5" — это размер стола, а не 3 мая
+  if (m && !/^[1-9]\.(?:5(?=\s|$)|\d+\s*(?:м|m|метр[а-я]*)(?![а-яёa-z]))/.test(s)) {
     const d = +m[1], mon = +m[2];
     if (mon >= 1 && mon <= 12 && d >= 1 && d <= 31) {
-      let y = m[3] ? +m[3] : inferYear(mon, d, msgAt);
-      if (y < 100) y += 2000;
+      const y = m[3] ? statedYear(+m[3], mon, d, msgAt, pickYear) : pickYear(mon, d, msgAt);
       return { from: ymd(y, mon, d), to: null, time: m[4] ? m[4].replace('.', ':') : null, rest: s.slice(m[0].length).trim() };
     }
   }

@@ -1,6 +1,6 @@
 // Telegram-бот: слушает группу, записывает заказы/оплаты/расходы, отвечает на команды.
 // Запуск: npm start   (нужен файл .env с BOT_TOKEN)
-import { openDb, ingest, forgetMessage, getMeta, setMeta } from './db.js';
+import { openDb, ingest, forgetMessage, repairDates, getMeta, setMeta } from './db.js';
 import * as R from './reports.js';
 
 const TOKEN = process.env.BOT_TOKEN;
@@ -12,6 +12,8 @@ const ALLOWED = (process.env.ALLOWED_CHAT_ID || '').split(',').map((s) => s.trim
 const REMINDER_TIME = process.env.REMINDER_TIME || '08:00';
 
 const db = openDb();
+const repaired = repairDates(db);
+if (repaired) console.log(`Исправлены даты у заказов: ${repaired}`);
 const API = `https://api.telegram.org/bot${TOKEN}/`;
 
 // Бот пишет только в свою тему («Чат бот»). Её номер: BOT_THREAD_ID из .env, команда /here
@@ -66,10 +68,17 @@ async function send(chatId, text, { thread, replyTo } = {}) {
   }
 }
 
+// Реакция только показывает, что запись принята: данные к этому моменту уже в базе.
 async function react(chatId, messageId, emoji = '👌') {
-  try {
-    await api('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] });
-  } catch { /* реакции могут быть выключены в группе — не страшно */ }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await api('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] });
+      return;
+    } catch (e) {
+      if (attempt === 3) { console.error(`Реакция на сообщение ${messageId} не поставлена (запись сохранена):`, e.cause?.code || e.message); return; }
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
 }
 
 const HELP = `🤖 <b>Бот учёта аренды столов</b>
@@ -109,7 +118,8 @@ const HELP = `🤖 <b>Бот учёта аренды столов</b>
 /stats — аналитика · <i>аналитика</i>
 /cash — сколько в кассе · <i>касса</i>
 /salary — расчёт зарплаты · <i>зп</i>
-/find Дачная — поиск по адресу/телефону · <i>найти …</i>`;
+/find Дачная — поиск по адресу/телефону · <i>найти …</i>
+Поиск идёт за этот год. За все годы: <i>найти Дачная все</i>. День прошлого года: <i>заказы 13.12.2025</i>`;
 
 const ALIASES = {
   'помощь': 'help', 'шаблон': 'help', 'сегодня': 'today', 'завтра': 'tomorrow', 'заказы': 'day', 'день': 'day',
@@ -176,7 +186,7 @@ async function handle(msg, edited) {
   else {
     const words = text.trim().split(/\s+/);
     const a = ALIASES[words[0].toLowerCase()];
-    if (a && words.length <= 4 && !text.includes('\n')) { cmd = a; arg = words.slice(1).join(' '); viaAlias = true; }
+    if (a && words.length <= (a === 'find' ? 7 : 4) && !text.includes('\n')) { cmd = a; arg = words.slice(1).join(' '); viaAlias = true; }
   }
   if (cmd === 'chatid' || (cmd && (!ALLOWED.length || ALLOWED.includes(String(chatId))))) {
     if (edited) return;

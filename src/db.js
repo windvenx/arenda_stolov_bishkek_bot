@@ -44,6 +44,25 @@ export function setMeta(db, key, value) {
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value));
 }
 
+// Один раз пересчитать даты старых заказов по исходному тексту после исправления разбора дат
+export function repairDates(db) {
+  if (getMeta(db, 'dates_v2')) return 0;
+  const upd = db.prepare('UPDATE orders SET date_from=?, date_to=? WHERE num=?');
+  let n = 0;
+  db.exec('BEGIN');
+  try {
+    for (const o of db.prepare('SELECT num, at, raw, date_from, date_to FROM orders').all()) {
+      const p = o.raw && parseMessage(o.raw, o.at);
+      if (p?.type !== 'order' || ((p.dateFrom ?? null) === o.date_from && (p.dateTo ?? null) === o.date_to)) continue;
+      upd.run(p.dateFrom ?? null, p.dateTo ?? null, o.num);
+      n++;
+    }
+    setMeta(db, 'dates_v2', 1);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return n;
+}
+
 // Удалить всё, что было записано из сообщения (для правок и /delete)
 export function forgetMessage(db, msgId) {
   let n = 0;

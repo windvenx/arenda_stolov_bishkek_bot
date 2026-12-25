@@ -90,6 +90,35 @@ test('база: заказ → оплата → отчёты, правка со�
   assert.doesNotMatch(R.dayReport(db, '2026-12-16'), /#101/);
 });
 
+test('год: работает в любом году', () => {
+  for (const y of [2026, 2027, 2030]) {
+    assert.equal(R.parseDayArg('13 декабря', y + '-12-25 10:00'), y + '-12-13');
+    assert.equal(R.parseDayArg('1 июля', y + '-12-25 10:00'), y + '-07-01');
+    assert.equal(R.parseDayArg('5 января', y + '-12-25 10:00'), y + 1 + '-01-05');
+    assert.equal(R.parseDayArg('5 января', y + '-01-10 10:00'), y + '-01-05');
+    assert.equal(R.parseDayArg('13 декабря 2025', y + '-12-25 10:00'), '2025-12-13');
+    assert.equal(parseMessage('#9\n31-1 января\n4м низкий\nАбая 1\n0700000001', y + '-12-25 10:00').dateFrom, y + '-12-31');
+    assert.equal(parseMessage('#9\n31-1 января\n4м низкий\nАбая 1\n0700000001', y + '-12-25 10:00').dateTo, y + 1 + '-01-01');
+  }
+  assert.equal(parseMessage('#9\n15 января 2026\n4м низкий\nАбая 1\n0700000001', '2027-01-10 10:00').dateFrom, '2027-01-15', 'описка в годе');
+  const p = parseMessage('#9\n3.5 метр\n21 июня\nАбая 1\n0700000001', '2027-06-01 10:00');
+  assert.equal(p.dateFrom, '2027-06-21', '3.5 метр — размер, а не 3 мая');
+  assert.equal(p.size, 3.5);
+});
+
+test('поиск: только текущий год, прошлые — по слову «все»', () => {
+  const db = openDb(':memory:');
+  ingest(db, { id: 1, at: '2026-05-01 10:00', author: 'Ч', text: '#1\n10 мая\n4м низкий\nДачная 1\n0700001312' });
+  ingest(db, { id: 2, at: '2027-05-01 10:00', author: 'Ч', text: '#2\n10 мая\n4м низкий\nДачная 2\n0700000002' });
+  const now = '2027-06-01 10:00';
+  const r = R.findReport(db, 'Дачная', now);
+  assert.match(r, /#2/); assert.doesNotMatch(r, /#1 /); assert.match(r, /прошлые годы: ещё 1/);
+  assert.match(R.findReport(db, 'Дачная все', now), /#1 /);
+  assert.doesNotMatch(R.findReport(db, '13.12', now), /#1 /, 'дата не ищется как телефон');
+  assert.match(R.findReport(db, '10 мая', now), /#2/);
+  assert.match(R.findReport(db, '10 мая 2026', now), /#1 /);
+});
+
 test('доставка накануне мероприятия', () => {
   const db = openDb(':memory:');
   ingest(db, { id: 1, at: '2026-12-12 10:00', author: 'Ч', text: '#200\n15.12\n4м низкий\nДачная 1\n0700000001' });

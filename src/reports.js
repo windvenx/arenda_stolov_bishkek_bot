@@ -26,18 +26,26 @@ const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 export function humanDate(d) {
   const [y, m, day] = d.split('-').map(Number);
   const wd = WEEKDAYS[new Date(Date.UTC(y, m - 1, day)).getUTCDay()];
-  return `${day} ${MONTH_GEN[m]} (${wd})`;
+  const year = y === Number(today().slice(0, 4)) ? '' : ` ${y}`; // чужой год всегда подписываем
+  return `${day} ${MONTH_GEN[m]}${year} (${wd})`;
 }
 const monthTitle = (ym) => `${MONTH_NAMES[+ym.slice(5, 7)]} ${ym.slice(0, 4)}`;
 
+// Год для поиска по дню: текущий. В ноябре–декабре январь–март — это уже следующий год.
+// Другой год можно назвать явно: "13 декабря 2025", "13.12.2025".
+const searchYear = (mon, _d, now) => {
+  const y = Number(now.slice(0, 4)), cur = Number(now.slice(5, 7));
+  return cur >= 11 && mon <= 3 ? y + 1 : y;
+};
+
 // "13.12", "13 декабря", "завтра", "" -> YYYY-MM-DD
-export function parseDayArg(arg) {
+export function parseDayArg(arg, now = nowLocal()) {
   const a = (arg || '').trim().toLowerCase();
   if (!a || a === 'сегодня') return today();
   if (a === 'завтра') return addDays(today(), 1);
   if (a === 'послезавтра') return addDays(today(), 2);
   if (a === 'вчера') return addDays(today(), -1);
-  return parseDateLine(a, nowLocal())?.from ?? null;
+  return parseDateLine(a, now, searchYear)?.from ?? null;
 }
 
 // "ноябрь", "11", "11.2026", "прошлый", "" -> YYYY-MM
@@ -263,14 +271,27 @@ export function statsReport(db) {
   return out;
 }
 
-export function findReport(db, q) {
+// Ищет за текущий год и на будущее; прошлые годы — по слову «все»: "найти Дачная все"
+export function findReport(db, query, now = nowLocal()) {
+  const all = /(?:^|\s)(?:все|всё|all)$/i.test(query.trim());
+  const q = query.trim().replace(/(?:^|\s+)(?:все|всё|all)$/i, '').trim();
+  if (!q) return 'Пример: /find Дачная';
+  const day = parseDateLine(q, now, searchYear);
+  if (day && !day.rest) return dayReport(db, day.from);
+
   const digits = q.replace(/\D/g, '');
-  const rows = digits.length >= 4
-    ? db.prepare(`SELECT * FROM orders WHERE phone LIKE ? ORDER BY date_from DESC LIMIT 15`).all('%' + digits.slice(-9) + '%')
-    : db.prepare(`SELECT * FROM orders WHERE ulower(address) LIKE ? OR ulower(items) LIKE ? OR ulower(notes) LIKE ? ORDER BY date_from DESC LIMIT 15`)
-      .all(...Array(3).fill('%' + q.toLowerCase() + '%'));
-  if (!rows.length) return `Ничего не нашёл по «${esc(q)}».`;
-  return `🔎 Найдено: ${rows.length}\n\n` + rows.map((o) => `#${o.num} · ${o.date_from ? humanDate(o.date_from) : '—'} · ${esc(o.items || '')} · ${esc(o.address || '')}${o.canceled ? ' ❌' : ''}`).join('\n');
+  const byPhone = digits.length >= 4 && !/[а-яёa-z]/i.test(q);
+  const where = byPhone ? 'phone LIKE ?' : '(ulower(address) LIKE ? OR ulower(items) LIKE ? OR ulower(notes) LIKE ?)';
+  const args = byPhone ? ['%' + digits.slice(-9) + '%'] : Array(3).fill('%' + q.toLowerCase() + '%');
+  const since = now.slice(0, 4) + '-01-01';
+  const D = 'COALESCE(date_from, substr(at, 1, 10))';
+  const count = (cond) => db.prepare(`SELECT COUNT(*) c FROM orders WHERE ${where} AND ${D} ${cond} ?`).get(...args, since).c;
+  const older = count('<'), current = count('>=');
+  const rows = db.prepare(`SELECT * FROM orders WHERE ${where}${all ? '' : ` AND ${D} >= ?`} ORDER BY ${D} DESC LIMIT 30`).all(...args, ...(all ? [] : [since]));
+  const hint = !all && older ? `\n\nЗа прошлые годы: ещё ${older}. Показать: «найти ${esc(q)} все»` : '';
+  if (!rows.length) return `Ничего не нашёл по «${esc(q)}»${all ? '' : ` за ${now.slice(0, 4)} год`}.${hint}`;
+  const total = all ? older + current : current;
+  return `🔎 Найдено${all ? '' : ` за ${now.slice(0, 4)} год`}: ${total}${total > rows.length ? ` (показаны последние ${rows.length})` : ''}\n\n` + rows.map((o) => `#${o.num} · ${o.date_from ? humanDate(o.date_from) : '—'} · ${esc(o.items || '')} · ${esc(o.address || '')}${o.canceled ? ' ❌' : ''}`).join('\n') + hint;
 }
 
 export function expensesReport(db, ym) {
